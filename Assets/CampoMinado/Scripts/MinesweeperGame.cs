@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
+using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -13,8 +14,8 @@ namespace CampoMinadoVR
     /// revelacao em cascata, bandeiras, vitoria e derrota.
     ///
     /// Coloque no mesmo GameObject do MinesweeperGrid (o "CampoMinado" da cena).
-    /// No Play ele liga todas as celulas, adiciona a interacao XR em cada uma
-    /// e comeca uma partida.
+    /// No Play ele liga todas as celulas, configura a entrada do jogador no
+    /// XR Origin e comeca uma partida.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(MinesweeperGrid))]
@@ -58,10 +59,6 @@ namespace CampoMinadoVR
         [Tooltip("Prefab com MinesweeperFlag. Se vazio, monta uma bandeira simples em runtime.")]
         public MinesweeperFlag flagPrefab;
 
-        [Header("Interacao VR")]
-        [Tooltip("Adiciona MinesweeperCellInteractable em todas as celulas no Play.")]
-        public bool addInteractionToCells = true;
-
         [Header("HUD")]
         [Tooltip("Texto de status. Se vazio, cria um atras da grid.")]
         public TextMeshPro statusText;
@@ -98,11 +95,9 @@ namespace CampoMinadoVR
             cells.AddRange(grid.Cells);
 
             foreach (var cell in cells)
-            {
                 cell.Bind(this);
-                if (addInteractionToCells && cell.GetComponent<MinesweeperCellInteractable>() == null)
-                    cell.gameObject.AddComponent<MinesweeperCellInteractable>();
-            }
+
+            SetupPlayerInput();
 
             if (explodedMaterial == null && revealedMaterial != null)
             {
@@ -116,6 +111,22 @@ namespace CampoMinadoVR
                 statusText = CreateStatusText();
 
             NewGame();
+        }
+
+        void SetupPlayerInput()
+        {
+            var origin = FindFirstObjectByType<XROrigin>();
+            if (origin == null)
+            {
+                Debug.LogWarning("[CampoMinado] Nenhum XR Origin na cena: o jogador nao vai conseguir interagir.", this);
+                return;
+            }
+
+            var input = origin.GetComponent<MinesweeperPlayerInput>();
+            if (input == null)
+                input = origin.gameObject.AddComponent<MinesweeperPlayerInput>();
+
+            input.Initialize(grid);
         }
 
         // ------------------------------------------------------------------

@@ -35,6 +35,10 @@ namespace CampoMinadoVR
         [Tooltip("Objeto que mostra o numero de minas vizinhas. Criado em runtime.")]
         public GameObject numberVisual;
 
+        [Header("Destaque")]
+        [Tooltip("Quanto a celula clareia quando um raio aponta para ela.")]
+        [Range(0f, 1f)] public float hoverBrighten = 0.35f;
+
         [Header("Eventos")]
         public UnityEvent<MinesweeperCell> onRevealed;
         public UnityEvent<MinesweeperCell> onFlagChanged;
@@ -44,6 +48,11 @@ namespace CampoMinadoVR
         MeshRenderer meshRenderer;
         Material hiddenMaterial;
         GameObject fallbackMineVisual;
+        MaterialPropertyBlock highlightBlock;
+        int hoverCount;
+
+        static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        static readonly int ColorId = Shader.PropertyToID("_Color");
 
         public int X => x;
         public int Y => y;
@@ -96,6 +105,16 @@ namespace CampoMinadoVR
             else SetFlagged(!flagged);
         }
 
+        /// <summary>
+        /// Avisa que um raio comecou ou parou de apontar para esta celula.
+        /// Usa contador porque as duas maos podem apontar para a mesma celula.
+        /// </summary>
+        public void SetHovered(bool hovered)
+        {
+            hoverCount = Mathf.Max(0, hoverCount + (hovered ? 1 : -1));
+            RefreshHighlight();
+        }
+
         // ------------------------------------------------------------------
         // Chamados pelo MinesweeperGame
         // ------------------------------------------------------------------
@@ -113,6 +132,7 @@ namespace CampoMinadoVR
             if (!hasMine && adjacentMines > 0 && numberFontSize > 0f)
                 ShowNumber(numberColor, numberFontSize);
 
+            RefreshHighlight();
             onRevealed?.Invoke(this);
         }
 
@@ -132,6 +152,8 @@ namespace CampoMinadoVR
             revealed = true;
             if (meshRenderer != null && tileMaterial != null)
                 meshRenderer.sharedMaterial = tileMaterial;
+
+            RefreshHighlight();
 
             if (bomb != null)
             {
@@ -176,6 +198,35 @@ namespace CampoMinadoVR
             if (numberVisual != null) numberVisual.SetActive(false);
             if (fallbackMineVisual != null) fallbackMineVisual.SetActive(false);
             if (bomb != null) bomb.SetVisualVisible(false);
+
+            RefreshHighlight();
+        }
+
+        /// <summary>
+        /// Clareia a celula escondida enquanto alguem aponta para ela. Recalcula a
+        /// partir do material atual porque ele muda quando a celula e revelada.
+        /// </summary>
+        void RefreshHighlight()
+        {
+            if (meshRenderer == null) return;
+
+            if (hoverCount == 0 || revealed)
+            {
+                meshRenderer.SetPropertyBlock(null);
+                return;
+            }
+
+            var mat = meshRenderer.sharedMaterial;
+            if (mat == null) return;
+
+            int id = mat.HasProperty(BaseColorId) ? BaseColorId : ColorId;
+            if (!mat.HasProperty(id)) return;
+
+            if (highlightBlock == null) highlightBlock = new MaterialPropertyBlock();
+
+            meshRenderer.GetPropertyBlock(highlightBlock);
+            highlightBlock.SetColor(id, Color.Lerp(mat.GetColor(id), Color.white, hoverBrighten));
+            meshRenderer.SetPropertyBlock(highlightBlock);
         }
 
         void ShowNumber(Color color, float fontSize)

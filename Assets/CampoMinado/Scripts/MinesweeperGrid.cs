@@ -52,7 +52,10 @@ namespace CampoMinadoVR
 
         const float LineSlabThickness = 0.05f;
 
+        const float NoHitPointDistance = 2f;
+
         readonly List<MinesweeperCell> cells = new List<MinesweeperCell>();
+        MinesweeperCell[,] cellLookup;
 
         /// <summary>Celulas geradas na ultima chamada de BuildGrid (em runtime).</summary>
         public IReadOnlyList<MinesweeperCell> Cells => cells;
@@ -82,10 +85,23 @@ namespace CampoMinadoVR
         public void RefreshCells()
         {
             cells.Clear();
+            cellLookup = null;
+
             var root = FindGridRoot();
             if (root == null) return;
 
             cells.AddRange(root.GetComponentsInChildren<MinesweeperCell>(true));
+            RebuildLookup();
+        }
+
+        void RebuildLookup()
+        {
+            cellLookup = new MinesweeperCell[width, height];
+            foreach (var cell in cells)
+            {
+                if (cell != null && cell.X >= 0 && cell.X < width && cell.Y >= 0 && cell.Y < height)
+                    cellLookup[cell.X, cell.Y] = cell;
+            }
         }
 
         [ContextMenu("Gerar Grid")]
@@ -123,12 +139,15 @@ namespace CampoMinadoVR
                         tile.GetComponent<MeshRenderer>().sharedMaterial = tileMaterial;
                 }
             }
+
+            RebuildLookup();
         }
 
         [ContextMenu("Limpar Grid")]
         public void ClearGrid()
         {
             cells.Clear();
+            cellLookup = null;
 
             // Coleta primeiro e destroi depois: em Play Mode o Destroy e adiado,
             // entao procurar dentro do laco causaria loop infinito.
@@ -157,14 +176,45 @@ namespace CampoMinadoVR
         public MinesweeperCell GetCell(int x, int y)
         {
             if (x < 0 || x >= width || y < 0 || y >= height) return null;
-            if (cells.Count == 0) RefreshCells();
+            if (cellLookup == null) RefreshCells();
+            if (cellLookup == null || x >= cellLookup.GetLength(0) || y >= cellLookup.GetLength(1)) return null;
 
-            foreach (var cell in cells)
-            {
-                if (cell != null && cell.X == x && cell.Y == y)
-                    return cell;
-            }
-            return null;
+            return cellLookup[x, y];
+        }
+
+        /// <summary>
+        /// Encontra a celula atingida por um raio em coordenadas de mundo. Usa o plano
+        /// do topo das celulas em vez de fisica, entao o raio nao bate no proprio jogador.
+        ///
+        /// point sempre recebe um valor: o ponto no plano quando o raio o atinge
+        /// (mesmo no vao entre celulas ou fora do tabuleiro) ou um ponto a frente do raio.
+        /// Retorna false nos vaos, fora do tabuleiro e com o raio apontando para cima.
+        /// </summary>
+        public bool TryGetCellAt(Ray worldRay, out MinesweeperCell cell, out Vector3 point)
+        {
+            cell = null;
+            point = worldRay.GetPoint(NoHitPointDistance);
+
+            var plane = new Plane(transform.up, transform.TransformPoint(new Vector3(0f, tileThickness, 0f)));
+            if (!plane.GetSide(worldRay.origin) || !plane.Raycast(worldRay, out float distance))
+                return false;
+
+            point = worldRay.GetPoint(distance);
+            var local = transform.InverseTransformPoint(point);
+
+            float pitch = cellSize + lineWidth;
+            float offsetX = local.x + TotalWidth * 0.5f;
+            float offsetZ = local.z + TotalDepth * 0.5f;
+
+            int x = Mathf.FloorToInt(offsetX / pitch);
+            int y = Mathf.FloorToInt(offsetZ / pitch);
+
+            // Sobra depois da ultima celula inteira: acima de cellSize, caiu no vao.
+            if (offsetX - x * pitch > cellSize || offsetZ - y * pitch > cellSize)
+                return false;
+
+            cell = GetCell(x, y);
+            return cell != null;
         }
 
         /// <summary>Posicao local do centro de uma celula, util para spawnar coisas em cima.</summary>
