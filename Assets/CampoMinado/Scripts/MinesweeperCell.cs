@@ -176,10 +176,18 @@ namespace CampoMinadoVR
                 fallbackMineVisual.transform.localScale = Vector3.one * size;
                 fallbackMineVisual.transform.position = TopPosition + Vector3.up * size * 0.5f;
 
-                var mat = fallbackMineVisual.GetComponent<MeshRenderer>().material;
+                // Nao usa o material padrao do primitivo: no build ele vira o shader
+                // de erro, que nao suporta Single Pass Instanced (imagem dupla por olho).
                 var mineColor = new Color(0.08f, 0.08f, 0.08f);
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", mineColor);
-                if (mat.HasProperty("_Color"))     mat.SetColor("_Color", mineColor);
+                var renderer = fallbackMineVisual.GetComponent<MeshRenderer>();
+                var mat = game != null ? game.GetTintedMaterial(mineColor) : null;
+                if (mat == null && meshRenderer != null && meshRenderer.sharedMaterial != null)
+                {
+                    mat = new Material(meshRenderer.sharedMaterial);
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", mineColor);
+                    if (mat.HasProperty("_Color"))     mat.SetColor("_Color", mineColor);
+                }
+                if (mat != null) renderer.sharedMaterial = mat;
             }
             fallbackMineVisual.SetActive(true);
         }

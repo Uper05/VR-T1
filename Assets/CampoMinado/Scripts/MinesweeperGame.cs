@@ -40,6 +40,9 @@ namespace CampoMinadoVR
         [Tooltip("Celula da mina que explodiu. Se vazio, cria um vermelho em runtime.")]
         public Material explodedMaterial;
 
+        [Tooltip("Material base (URP) para bandeira e mina criadas em runtime. Se vazio, copia o revealedMaterial ou o material das celulas.")]
+        public Material markerBaseMaterial;
+
         [Header("Numeros")]
         [Min(0f)] public float numberFontSize = 3.5f;
 
@@ -76,6 +79,7 @@ namespace CampoMinadoVR
         int flagCount;
         int activeMineCount;
         Coroutine restartRoutine;
+        readonly Dictionary<Color, Material> tintedMaterials = new Dictionary<Color, Material>();
 
         public GameState State { get; private set; } = GameState.Ready;
         public int MinesRemaining => activeMineCount - flagCount;
@@ -99,13 +103,8 @@ namespace CampoMinadoVR
 
             SetupPlayerInput();
 
-            if (explodedMaterial == null && revealedMaterial != null)
-            {
-                explodedMaterial = new Material(revealedMaterial) { name = "Exploded (runtime)" };
-                var red = new Color(0.85f, 0.15f, 0.12f);
-                if (explodedMaterial.HasProperty("_BaseColor")) explodedMaterial.SetColor("_BaseColor", red);
-                if (explodedMaterial.HasProperty("_Color"))     explodedMaterial.SetColor("_Color", red);
-            }
+            if (explodedMaterial == null)
+                explodedMaterial = GetTintedMaterial(new Color(0.85f, 0.15f, 0.12f));
 
             if (statusText == null)
                 statusText = CreateStatusText();
@@ -422,11 +421,62 @@ namespace CampoMinadoVR
             return flag;
         }
 
-        static void Tint(GameObject go, Color color)
+        void Tint(GameObject go, Color color)
         {
-            var mat = go.GetComponent<MeshRenderer>().material;
+            var mat = GetTintedMaterial(color);
+            if (mat != null)
+                go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
+        /// <summary>
+        /// Material solido de uma cor, feito a partir de um material URP que ja esta
+        /// na cena. NAO usar o material padrao do CreatePrimitive: no build (Quest,
+        /// Single Pass Instanced) ele cai no shader de erro, que nao suporta
+        /// estereo e desenha o objeto duplicado e fora do lugar em cada olho.
+        /// Os materiais sao cacheados por cor para todas as bandeiras/minas
+        /// compartilharem o mesmo (menos draw calls, sem vazar material).
+        /// </summary>
+        public Material GetTintedMaterial(Color color)
+        {
+            if (tintedMaterials.TryGetValue(color, out var cached) && cached != null)
+                return cached;
+
+            Material source = markerBaseMaterial != null ? markerBaseMaterial
+                            : revealedMaterial   != null ? revealedMaterial
+                            : grid != null && grid.tileMaterial != null ? grid.tileMaterial
+                            : null;
+
+            Material mat;
+            if (source != null)
+            {
+                mat = new Material(source);
+            }
+            else
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Lit");
+                if (shader == null)
+                {
+                    Debug.LogWarning("[CampoMinado] Sem material base para bandeira/mina. Preencha 'Marker Base Material'.", this);
+                    return null;
+                }
+                mat = new Material(shader);
+            }
+
+            mat.name = $"Marker {ColorUtility.ToHtmlStringRGB(color)} (runtime)";
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", null);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", null);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color"))     mat.SetColor("_Color", color);
+
+            tintedMaterials[color] = mat;
+            return mat;
+        }
+
+        void OnDestroy()
+        {
+            foreach (var mat in tintedMaterials.Values)
+                if (mat != null) Destroy(mat);
+            tintedMaterials.Clear();
         }
     }
 }
